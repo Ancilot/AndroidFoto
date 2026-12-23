@@ -1,0 +1,687 @@
+package com.example.fotocours.ui
+
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.os.Bundle
+import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.example.fotocours.R
+import com.example.fotocours.model.BookingHistoryItem
+import com.example.fotocours.model.EquipmentItem
+import com.example.fotocours.model.LocationItem
+import com.example.fotocours.model.ScheduleItem
+import com.example.fotocours.model.ServiceItem
+import com.google.android.material.button.MaterialButton
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var profileViewContainer: View
+    private lateinit var profileEditContainer: View
+    private lateinit var portfolioToolbarContainer: View
+    private lateinit var scheduleToolbarContainer: View
+    private lateinit var rvLocations: RecyclerView
+    private lateinit var tvSectionTitle: TextView
+    private lateinit var btnFilterTheme: MaterialButton
+    private lateinit var btnFilterPortfolioLocation: MaterialButton
+    private lateinit var btnAddPortfolio: MaterialButton
+    private lateinit var btnAddSchedule: MaterialButton
+    private lateinit var catalogAdapter: CatalogAdapter
+    private lateinit var serviceAdapter: ServiceAdapter
+    private lateinit var portfolioAdapter: PortfolioAdapter
+    private lateinit var scheduleAdapter: ScheduleAdapter
+    private lateinit var historyAdapter: BookingHistoryAdapter
+    private lateinit var photographerOrdersAdapter: BookingHistoryAdapter
+
+    private val roleMenuButtons = mutableListOf<Pair<String, MaterialButton>>()
+    private var activeSectionKey: String = "profile"
+
+    private var selectedTheme: String = "Все"
+    private val allThemes = listOf("Все", "Минимализм", "Лофт", "Портрет", "Фэшн")
+
+    private var selectedPortfolioLocation: String = "Все"
+
+    private var login: String = "guest"
+    private var role: String = "client"
+    private var email: String = "user@example.com"
+    private var surname: String = "Иванов"
+    private var name: String = "Иван"
+    private var patronomic: String = "Иванович"
+    private var phone: String = ""
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        readIntentData(intent)
+        if (rejectAdminIfNeeded()) return
+
+        setContentView(R.layout.activity_main)
+
+        val tvUserLogin = findViewById<TextView>(R.id.tvUserLogin)
+        val tvUserRole = findViewById<TextView>(R.id.tvUserRole)
+        val btnLogout = findViewById<Button>(R.id.btnLogout)
+        val roleMenuContainer = findViewById<LinearLayout>(R.id.roleMenuContainer)
+
+        profileViewContainer = findViewById(R.id.profileViewContainer)
+        profileEditContainer = findViewById(R.id.profileEditContainer)
+        portfolioToolbarContainer = findViewById(R.id.portfolioToolbarContainer)
+        scheduleToolbarContainer = findViewById(R.id.scheduleToolbarContainer)
+        tvSectionTitle = findViewById(R.id.tvSectionTitle)
+        btnFilterTheme = findViewById(R.id.btnFilterTheme)
+        btnFilterPortfolioLocation = findViewById(R.id.btnFilterPortfolioLocation)
+        btnAddPortfolio = findViewById(R.id.btnAddPortfolio)
+        btnAddSchedule = findViewById(R.id.btnAddSchedule)
+        rvLocations = findViewById(R.id.rvLocations)
+
+        tvUserLogin.text = "Профиль: $login"
+        tvUserRole.text = "Роль: $role"
+        renderProfileFields()
+
+        catalogAdapter = CatalogAdapter(mockLocations()) { location ->
+            val detailIntent = Intent(this, LocationDetailActivity::class.java).apply {
+                putExtra("EXTRA_LOCATION", location)
+            }
+            startActivity(detailIntent)
+        }
+
+        serviceAdapter = ServiceAdapter(mockServices()) { service ->
+            Toast.makeText(
+                this,
+                "Услуга: ${service.title} (${service.priceRub} ₽)",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        portfolioAdapter = PortfolioAdapter(PortfolioRepository.getAll()) { portfolio ->
+            val detailIntent = Intent(this, PortfolioDetailActivity::class.java).apply {
+                putExtra("EXTRA_PORTFOLIO_ID", portfolio.id)
+            }
+            startActivity(detailIntent)
+        }
+
+        scheduleAdapter = ScheduleAdapter(
+            items = ScheduleRepository.getAll(),
+            onEdit = { item -> showEditScheduleTimeDialog(item) },
+            onDelete = { item -> confirmDeleteSchedule(item) }
+        )
+
+        historyAdapter = BookingHistoryAdapter(
+            items = BookingRepository.getHistory(),
+            showCancelButton = true,
+            showClientInsteadOfPhotographer = false,
+            onCancelClick = { item -> confirmCancelBooking(item) }
+        )
+
+        photographerOrdersAdapter = BookingHistoryAdapter(
+            items = BookingRepository.getPhotographerOrders(),
+            showCancelButton = false,
+            showClientInsteadOfPhotographer = true
+        )
+
+        rvLocations.layoutManager = LinearLayoutManager(this)
+        rvLocations.adapter = catalogAdapter
+
+        btnFilterTheme.setOnClickListener { showThemeFilterDialog() }
+        btnFilterPortfolioLocation.setOnClickListener { showPortfolioLocationFilterDialog() }
+        btnAddPortfolio.setOnClickListener {
+            startActivity(Intent(this, PortfolioFormActivity::class.java))
+        }
+        btnAddSchedule.setOnClickListener { showAddScheduleDialog() }
+
+        setupProfileActions()
+        buildRoleMenu(roleMenuContainer, role)
+        showProfileView()
+
+        btnLogout.setOnClickListener {
+            val logoutIntent = Intent(this, LoginActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            }
+            startActivity(logoutIntent)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        when (activeSectionKey) {
+            "portfolio" -> applyPortfolioFilter()
+            "schedule" -> scheduleAdapter.submitList(ScheduleRepository.getAll())
+            "history" -> historyAdapter.submitList(BookingRepository.getHistory())
+            "bookings" -> photographerOrdersAdapter.submitList(BookingRepository.getPhotographerOrders())
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        readIntentData(intent)
+        if (rejectAdminIfNeeded()) return
+        renderProfileFields()
+        showProfileView()
+    }
+
+    private fun rejectAdminIfNeeded(): Boolean {
+        if (role != "admin") return false
+
+        Toast.makeText(
+            this,
+            "Неверный логин или пароль",
+            Toast.LENGTH_LONG
+        ).show()
+
+        startActivity(Intent(this, LoginActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        })
+        finish()
+        return true
+    }
+
+    private fun readIntentData(src: Intent) {
+        login = src.getStringExtra("EXTRA_LOGIN") ?: login
+        role = (src.getStringExtra("EXTRA_ROLE") ?: role).trim().lowercase()
+        email = src.getStringExtra("EXTRA_EMAIL") ?: email
+        surname = src.getStringExtra("EXTRA_SURNAME") ?: surname
+        name = src.getStringExtra("EXTRA_NAME") ?: name
+        patronomic = src.getStringExtra("EXTRA_PATRONOMIC") ?: patronomic
+        phone = src.getStringExtra("EXTRA_PHONE") ?: phone
+    }
+
+    private fun renderProfileFields() {
+        findViewById<TextView>(R.id.tvProfileEmail).text = "Почта: ${email.ifBlank { "-" }}"
+        findViewById<TextView>(R.id.tvProfileSurname).text = "Фамилия: ${surname.ifBlank { "-" }}"
+        findViewById<TextView>(R.id.tvProfileName).text = "Имя: ${name.ifBlank { "-" }}"
+        findViewById<TextView>(R.id.tvProfilePatronymic).text = "Отчество: ${patronomic.ifBlank { "-" }}"
+        findViewById<TextView>(R.id.tvProfilePhone).text = "Телефон: ${phone.ifBlank { "-" }}"
+    }
+
+    private fun setupProfileActions() {
+        val btnEdit = findViewById<Button>(R.id.btnEditProfile)
+        val btnChangePassword = findViewById<Button>(R.id.btnChangePassword)
+        val btnSave = findViewById<Button>(R.id.btnSaveProfile)
+        val btnCancel = findViewById<Button>(R.id.btnCancelEdit)
+
+        val etSurname = findViewById<EditText>(R.id.etEditSurname)
+        val etName = findViewById<EditText>(R.id.etEditName)
+        val etPatronymic = findViewById<EditText>(R.id.etEditPatronymic)
+        val etPhone = findViewById<EditText>(R.id.etEditPhone)
+
+        btnEdit.setOnClickListener {
+            etSurname.setText(surname)
+            etName.setText(name)
+            etPatronymic.setText(patronomic)
+            etPhone.setText(phone)
+            showProfileEdit()
+        }
+
+        btnCancel.setOnClickListener {
+            showProfileView()
+        }
+
+        btnSave.setOnClickListener {
+            val newSurname = etSurname.text.toString().trim()
+            val newName = etName.text.toString().trim()
+            val newPatronymic = etPatronymic.text.toString().trim()
+            val newPhone = etPhone.text.toString().trim()
+
+            if (newSurname.isEmpty()) {
+                etSurname.error = "Фамилия не может быть пустой"
+                Toast.makeText(this, "Фамилия не может быть пустой", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (newPatronymic.isEmpty()) {
+                etPatronymic.error = "Отчество не может быть пустым"
+                Toast.makeText(this, "Отчество не может быть пустым", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+
+            surname = newSurname
+            name = newName
+            patronomic = newPatronymic
+            phone = newPhone
+
+            renderProfileFields()
+            showProfileView()
+            Toast.makeText(this, "Профиль обновлён", Toast.LENGTH_SHORT).show()
+        }
+
+        btnChangePassword.setOnClickListener {
+            val intent = Intent(this, VerifyEmailActivity::class.java).apply {
+                putExtra("EXTRA_FLOW", "change_password")
+                putExtra("EXTRA_LOGIN", login)
+                putExtra("EXTRA_ROLE", role)
+                putExtra("EXTRA_EMAIL", email)
+                putExtra("EXTRA_SURNAME", surname)
+                putExtra("EXTRA_NAME", name)
+                putExtra("EXTRA_PATRONOMIC", patronomic)
+                putExtra("EXTRA_PHONE", phone)
+            }
+            startActivity(intent)
+        }
+    }
+
+    private fun buildRoleMenu(container: LinearLayout, role: String) {
+        container.removeAllViews()
+        roleMenuButtons.clear()
+
+        val buttons = when (role) {
+            "photographer" -> listOf(
+                "Профиль" to "profile",
+                "Расписание" to "schedule",
+                "Заказы" to "bookings",
+                "Портфолио" to "portfolio"
+            )
+            else -> listOf(
+                "Профиль" to "profile",
+                "Каталог" to "locations",
+                "История" to "history",
+                "Услуги" to "services"
+            )
+        }
+
+        val spacingPx = (8 * resources.displayMetrics.density).toInt()
+        buttons.forEachIndexed { index, (title, key) ->
+            val btn = MaterialButton(this).apply {
+                text = title
+                cornerRadius = (10 * resources.displayMetrics.density).toInt()
+                setOnClickListener { openSection(key, title) }
+            }
+            val params = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            if (index > 0) params.marginStart = spacingPx
+            container.addView(btn, params)
+            roleMenuButtons.add(key to btn)
+        }
+        updateRoleMenuStyles()
+    }
+
+    private fun updateRoleMenuStyles() {
+        val activeBg = ColorStateList.valueOf(0xFF9333EA.toInt())
+        val inactiveBg = ColorStateList.valueOf(0xFF732880.toInt())
+        val activeStroke = ColorStateList.valueOf(0xFFBCB0D4.toInt())
+        val inactiveStroke = ColorStateList.valueOf(0xFF904C7B.toInt())
+        val strokePx = (1 * resources.displayMetrics.density).toInt()
+
+        roleMenuButtons.forEach { (key, btn) ->
+            val isActive = key == activeSectionKey
+            btn.backgroundTintList = if (isActive) activeBg else inactiveBg
+            btn.setTextColor(0xFFFFFFFF.toInt())
+            btn.strokeWidth = if (isActive) 2 * strokePx else strokePx
+            btn.strokeColor = if (isActive) activeStroke else inactiveStroke
+        }
+    }
+
+    private fun showProfileView() {
+        activeSectionKey = "profile"
+        updateRoleMenuStyles()
+        btnFilterTheme.visibility = View.GONE
+        portfolioToolbarContainer.visibility = View.GONE
+        scheduleToolbarContainer.visibility = View.GONE
+        tvSectionTitle.text = "Личные данные"
+        profileViewContainer.visibility = View.VISIBLE
+        profileEditContainer.visibility = View.GONE
+        rvLocations.visibility = View.GONE
+    }
+
+    private fun showProfileEdit() {
+        activeSectionKey = "profile"
+        updateRoleMenuStyles()
+        btnFilterTheme.visibility = View.GONE
+        portfolioToolbarContainer.visibility = View.GONE
+        scheduleToolbarContainer.visibility = View.GONE
+        tvSectionTitle.text = "Редактирование профиля"
+        profileViewContainer.visibility = View.GONE
+        profileEditContainer.visibility = View.VISIBLE
+        rvLocations.visibility = View.GONE
+    }
+
+    private fun openSection(key: String, title: String) {
+        when (key) {
+            "profile" -> showProfileView()
+            "locations" -> {
+                activeSectionKey = "locations"
+                updateRoleMenuStyles()
+                btnFilterTheme.visibility = View.VISIBLE
+                portfolioToolbarContainer.visibility = View.GONE
+                scheduleToolbarContainer.visibility = View.GONE
+                tvSectionTitle.text = title
+                profileViewContainer.visibility = View.GONE
+                profileEditContainer.visibility = View.GONE
+                rvLocations.visibility = View.VISIBLE
+                rvLocations.adapter = catalogAdapter
+                applyCatalogFilter()
+            }
+            "services" -> {
+                activeSectionKey = "services"
+                updateRoleMenuStyles()
+                btnFilterTheme.visibility = View.GONE
+                portfolioToolbarContainer.visibility = View.GONE
+                scheduleToolbarContainer.visibility = View.GONE
+                tvSectionTitle.text = "Наши услуги"
+                profileViewContainer.visibility = View.GONE
+                profileEditContainer.visibility = View.GONE
+                rvLocations.visibility = View.VISIBLE
+                rvLocations.adapter = serviceAdapter
+                serviceAdapter.submitList(mockServices())
+            }
+            "history" -> {
+                activeSectionKey = "history"
+                updateRoleMenuStyles()
+                btnFilterTheme.visibility = View.GONE
+                portfolioToolbarContainer.visibility = View.GONE
+                scheduleToolbarContainer.visibility = View.GONE
+                tvSectionTitle.text = "История бронирований"
+                profileViewContainer.visibility = View.GONE
+                profileEditContainer.visibility = View.GONE
+                rvLocations.visibility = View.VISIBLE
+                rvLocations.adapter = historyAdapter
+                historyAdapter.submitList(BookingRepository.getHistory())
+            }
+            "bookings" -> {
+                activeSectionKey = "bookings"
+                updateRoleMenuStyles()
+                btnFilterTheme.visibility = View.GONE
+                portfolioToolbarContainer.visibility = View.GONE
+                scheduleToolbarContainer.visibility = View.GONE
+                tvSectionTitle.text = "Заказы"
+                profileViewContainer.visibility = View.GONE
+                profileEditContainer.visibility = View.GONE
+                rvLocations.visibility = View.VISIBLE
+                rvLocations.adapter = photographerOrdersAdapter
+                photographerOrdersAdapter.submitList(BookingRepository.getPhotographerOrders())
+            }
+            "portfolio" -> {
+                activeSectionKey = "portfolio"
+                updateRoleMenuStyles()
+                btnFilterTheme.visibility = View.GONE
+                portfolioToolbarContainer.visibility = View.VISIBLE
+                scheduleToolbarContainer.visibility = View.GONE
+                tvSectionTitle.text = "Моё портфолио"
+                profileViewContainer.visibility = View.GONE
+                profileEditContainer.visibility = View.GONE
+                rvLocations.visibility = View.VISIBLE
+                rvLocations.adapter = portfolioAdapter
+                applyPortfolioFilter()
+            }
+            "schedule" -> {
+                activeSectionKey = "schedule"
+                updateRoleMenuStyles()
+                btnFilterTheme.visibility = View.GONE
+                portfolioToolbarContainer.visibility = View.GONE
+                scheduleToolbarContainer.visibility = View.VISIBLE
+                tvSectionTitle.text = "Моё расписание"
+                profileViewContainer.visibility = View.GONE
+                profileEditContainer.visibility = View.GONE
+                rvLocations.visibility = View.VISIBLE
+                rvLocations.adapter = scheduleAdapter
+                scheduleAdapter.submitList(ScheduleRepository.getAll())
+            }
+            else -> {
+                activeSectionKey = key
+                updateRoleMenuStyles()
+                btnFilterTheme.visibility = View.GONE
+                portfolioToolbarContainer.visibility = View.GONE
+                scheduleToolbarContainer.visibility = View.GONE
+                Toast.makeText(this, "Заглушка раздела: $title", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun confirmCancelBooking(item: BookingHistoryItem) {
+        if (item.status != "Забронировано") {
+            Toast.makeText(
+                this,
+                "Отменить можно только бронирование со статусом «Забронировано»",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Отменить бронирование?")
+            .setMessage("${item.locationName}\n${item.dateTimeStart} — ${item.dateTimeFinish}")
+            .setPositiveButton("Отменить бронь") { _, _ ->
+                if (BookingRepository.cancelBooking(item.id)) {
+                    historyAdapter.submitList(BookingRepository.getHistory())
+                    Toast.makeText(this, "Бронирование отменено", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Назад", null)
+            .show()
+    }
+
+    private fun showThemeFilterDialog() {
+        val checkedIndex = allThemes.indexOf(selectedTheme).coerceAtLeast(0)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Фильтр по тематике")
+            .setSingleChoiceItems(allThemes.toTypedArray(), checkedIndex) { dialog, which ->
+                selectedTheme = allThemes[which]
+                btnFilterTheme.text = if (selectedTheme == "Все") "Фильтр" else selectedTheme
+                applyCatalogFilter()
+                dialog.dismiss()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun applyCatalogFilter() {
+        val filtered = if (selectedTheme == "Все") {
+            mockLocations()
+        } else {
+            mockLocations().filter { it.theme == selectedTheme }
+        }
+        catalogAdapter.submitList(filtered)
+    }
+
+    private fun showPortfolioLocationFilterDialog() {
+        val options = listOf("Все") + PortfolioRepository.locations
+        val checkedIndex = options.indexOf(selectedPortfolioLocation).coerceAtLeast(0)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Фильтр по локации")
+            .setSingleChoiceItems(options.toTypedArray(), checkedIndex) { dialog, which ->
+                selectedPortfolioLocation = options[which]
+                btnFilterPortfolioLocation.text =
+                    if (selectedPortfolioLocation == "Все") "Локация" else selectedPortfolioLocation
+                applyPortfolioFilter()
+                dialog.dismiss()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun applyPortfolioFilter() {
+        val all = PortfolioRepository.getAll()
+        val filtered = if (selectedPortfolioLocation == "Все") {
+            all
+        } else {
+            all.filter { it.locationName == selectedPortfolioLocation }
+        }
+        portfolioAdapter.submitList(filtered)
+    }
+
+    private fun showAddScheduleDialog() {
+        val availableDays = ScheduleRepository.getAvailableDays()
+        if (availableDays.isEmpty()) {
+            Toast.makeText(
+                this,
+                "Все дни недели уже добавлены в расписание",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+
+        val daysArray = availableDays.toTypedArray()
+        var selectedDayIndex = 0
+
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Выберите день недели")
+            .setSingleChoiceItems(daysArray, 0) { _, which -> selectedDayIndex = which }
+            .setPositiveButton("Далее") { _, _ ->
+                val day = daysArray[selectedDayIndex]
+                pickTime("Время начала ($day)", "10:00") { startTime ->
+                    pickTime("Время окончания ($day)", "18:00") { finishTime ->
+                        if (!ScheduleRepository.isValidTimeRange(startTime, finishTime)) {
+                            Toast.makeText(
+                                this,
+                                "Время начала должно быть меньше времени окончания",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            return@pickTime
+                        }
+                        ScheduleRepository.add(day, startTime, finishTime)
+                        scheduleAdapter.submitList(ScheduleRepository.getAll())
+                        Toast.makeText(this, "День добавлен в расписание", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun showEditScheduleTimeDialog(item: ScheduleItem) {
+        pickTime("Новое начало (${item.dayOfWeek})", item.startTime) { startTime ->
+            pickTime("Новое окончание (${item.dayOfWeek})", item.finishTime) { finishTime ->
+                if (!ScheduleRepository.isValidTimeRange(startTime, finishTime)) {
+                    Toast.makeText(
+                        this,
+                        "Время начала должно быть меньше времени окончания",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@pickTime
+                }
+                ScheduleRepository.updateTime(item.id, startTime, finishTime)
+                scheduleAdapter.submitList(ScheduleRepository.getAll())
+                Toast.makeText(this, "Время обновлено", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun confirmDeleteSchedule(item: ScheduleItem) {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Удалить расписание?")
+            .setMessage("${item.dayOfWeek}: ${item.startTime} — ${item.finishTime}")
+            .setPositiveButton("Удалить") { _, _ ->
+                ScheduleRepository.delete(item.id)
+                scheduleAdapter.submitList(ScheduleRepository.getAll())
+                Toast.makeText(this, "День удалён", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun pickTime(
+        title: String,
+        initialHhMm: String,
+        onPicked: (String) -> Unit
+    ) {
+        val parts = initialHhMm.split(":")
+        val initHour = parts.getOrNull(0)?.toIntOrNull() ?: 10
+        val initMinute = parts.getOrNull(1)?.toIntOrNull() ?: 0
+
+        android.app.TimePickerDialog(
+            this,
+            { _, hourOfDay, minute ->
+                val formatted = String.format(java.util.Locale.getDefault(), "%02d:%02d", hourOfDay, minute)
+                onPicked(formatted)
+            },
+            initHour,
+            initMinute,
+            true
+        ).apply {
+            setTitle(title)
+        }.show()
+    }
+
+    private fun mockLocations(): List<LocationItem> = listOf(
+        LocationItem(
+            id = 1,
+            name = "Циклорама White",
+            description = "Светлый бесшовный зал для портретов, лукбуков и предметной съёмки.",
+            capacity = 6,
+            theme = "Минимализм",
+            pricePerHourRub = 2500,
+            status = "Активна",
+            photos = listOf("Фото 1 — общий вид", "Фото 2 — свет у окна", "Фото 3 — угловая зона", "Фото 4 — циклорама"),
+            equipment = listOf(
+                EquipmentItem("Импульсный свет Godox QT600III", 2),
+                EquipmentItem("Октобокс 120 см", 1)
+            )
+        ),
+        LocationItem(
+            id = 2,
+            name = "Loft Brick",
+            description = "Фактурная кирпичная стена, тёплый студийный свет и винтажная мебель.",
+            capacity = 10,
+            theme = "Лофт",
+            pricePerHourRub = 3200,
+            status = "Активна",
+            photos = listOf("Фото 1 — стена", "Фото 2 — диван", "Фото 3 — лаунж"),
+            equipment = listOf(
+                EquipmentItem("Постоянный RGB-свет", 2),
+                EquipmentItem("Стойка-журавль", 1)
+            )
+        ),
+        LocationItem(
+            id = 3,
+            name = "Neon Portrait",
+            description = "Тёмный зал с RGB-источниками для выразительных портретов и клипов.",
+            capacity = 4,
+            theme = "Портрет",
+            pricePerHourRub = 2900,
+            status = "Активна",
+            photos = listOf("Фото 1 — неон", "Фото 2 — контровой свет", "Фото 3 — дым-машина"),
+            equipment = emptyList()
+        ),
+        LocationItem(
+            id = 4,
+            name = "Editorial Room",
+            description = "Минималистичный зал для фэшн-съёмок и каталогов брендов.",
+            capacity = 8,
+            theme = "Фэшн",
+            pricePerHourRub = 3800,
+            status = "Активна",
+            photos = listOf("Фото 1 — подиум", "Фото 2 — зеркала", "Фото 3 — гримёрка"),
+            equipment = listOf(
+                EquipmentItem("Рейл для одежды", 2),
+                EquipmentItem("Ростовое зеркало", 1)
+            )
+        )
+    )
+
+    private fun mockServices(): List<ServiceItem> = listOf(
+        ServiceItem(
+            id = 1,
+            title = "Студийный портрет",
+            description = "Постановка базового света, помощь с позированием и базовая цветокоррекция.",
+            priceRub = 4500,
+            durationMinutes = 60
+        ),
+        ServiceItem(
+            id = 2,
+            title = "Коммерческая съёмка каталога",
+            description = "Съёмка одежды или товаров на циклораме с подготовкой кадров под маркетплейсы.",
+            priceRub = 8000,
+            durationMinutes = 120
+        ),
+        ServiceItem(
+            id = 3,
+            title = "Аренда светового оборудования",
+            description = "Дополнительные импульсные источники, софтбоксы, флаги и RGB-панели.",
+            priceRub = 1500,
+            durationMinutes = 60
+        ),
+        ServiceItem(
+            id = 4,
+            title = "Ретушь и цветокоррекция",
+            description = "Детальная обработка 15 выбранных фотографий в фирменном стиле студии.",
+            priceRub = 3000,
+            durationMinutes = 45
+        )
+    )
+}

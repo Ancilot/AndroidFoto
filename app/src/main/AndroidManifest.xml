@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:allowBackup="true"
+        android:label="FotoStudio"
+        android:theme="@style/Theme.FotoCours"
+        android:usesCleartextTraffic="true">
+
+        <activity
+            android:name=".ui.LoginActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".ui.RegisterActivity"
+            android:exported="false" />
+        <activity android:name=".ui.VerifyEmailActivity" android:exported="false" />
+        <activity android:name=".ui.ChangePasswordActivity" android:exported="false" />
+        <activity android:name=".ui.PortfolioFormActivity" android:exported="false" />
+        <activity android:name=".ui.PortfolioDetailActivity" android:exported="false" />
+        <activity android:name=".ui.BookingActivity" android:exported="false" />
+        <activity android:name=".ui.PropsPickerActivity" android:exported="false" />
+        <activity android:name=".ui.ClientPortfolioActivity" android:exported="false" />
+        <activity
+            android:name=".ui.LocationDetailActivity"
+            android:exported="false" />
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="false" />
+    </application>
+
+</manifest>
