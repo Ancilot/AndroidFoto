@@ -3,6 +3,7 @@ package com.example.fotocours.network
 import com.example.fotocours.api.AuthApi
 import com.example.fotocours.api.LocationApi
 import com.example.fotocours.api.ScheduleApi
+import com.example.fotocours.api.ServiceCatalogApi
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
@@ -30,5 +31,9 @@ object ApiClient {
 
     val locationApi: LocationApi by lazy {
         retrofit.create(LocationApi::class.java)
+    }
+
+    val serviceCatalogApi: ServiceCatalogApi by lazy {
+        retrofit.create(ServiceCatalogApi::class.java)
     }
 }

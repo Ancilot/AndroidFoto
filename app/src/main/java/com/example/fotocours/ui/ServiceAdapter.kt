@@ -36,14 +36,12 @@ class ServiceAdapter(
         private val tvTitle: TextView = itemView.findViewById(R.id.tvServiceTitle)
         private val tvPrice: TextView = itemView.findViewById(R.id.tvServicePrice)
         private val tvDescription: TextView = itemView.findViewById(R.id.tvServiceDescription)
-        private val tvDuration: TextView = itemView.findViewById(R.id.tvServiceDuration)
 
         fun bind(item: ServiceItem, onClick: (ServiceItem) -> Unit) {
             val formatter = NumberFormat.getIntegerInstance(Locale("ru", "RU"))
             tvTitle.text = item.title
             tvPrice.text = "${formatter.format(item.priceRub)} ₽"
             tvDescription.text = item.description
-            tvDuration.text = "Длительность: ${item.durationMinutes} мин"
 
             itemView.setOnClickListener { onClick(item) }
         }

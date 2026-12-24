@@ -21,9 +21,9 @@ import com.example.fotocours.api.ScheduleResponse
 import com.example.fotocours.model.BookingHistoryItem
 import com.example.fotocours.model.LocationItem
 import com.example.fotocours.model.ScheduleItem
-import com.example.fotocours.model.ServiceItem
 import com.example.fotocours.model.UpdateProfileRequest
 import com.example.fotocours.model.toLocationItem
+import com.example.fotocours.model.toServiceItem
 import com.example.fotocours.network.ApiClient
 import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.launch
@@ -101,7 +101,7 @@ class MainActivity : AppCompatActivity() {
             startActivity(detailIntent)
         }
 
-        serviceAdapter = ServiceAdapter(mockServices()) { service ->
+        serviceAdapter = ServiceAdapter(emptyList()) { service ->
             Toast.makeText(
                 this,
                 "Услуга: ${service.title} (${service.priceRub} ₽)",
@@ -161,6 +161,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         when (activeSectionKey) {
             "locations" -> loadCatalogFromServer()
+            "services" -> loadServicesFromServer()
             "portfolio" -> applyPortfolioFilter()
             "schedule" -> loadSchedulesFromServer()
             "history" -> historyAdapter.submitList(BookingRepository.getHistory())
@@ -487,7 +488,8 @@ class MainActivity : AppCompatActivity() {
                 profileEditContainer.visibility = View.GONE
                 rvLocations.visibility = View.VISIBLE
                 rvLocations.adapter = serviceAdapter
-                serviceAdapter.submitList(mockServices())
+                serviceAdapter.submitList(emptyList())
+                loadServicesFromServer()
             }
             "history" -> {
                 activeSectionKey = "history"
@@ -574,6 +576,26 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Назад", null)
             .show()
+    }
+
+    private fun loadServicesFromServer() {
+        lifecycleScope.launch {
+            try {
+                val response = ApiClient.serviceCatalogApi.getCatalog(includeArchived = false)
+                if (response.isSuccessful && response.body() != null) {
+                    val mapped = response.body()!!.map { it.toServiceItem() }
+                    serviceAdapter.submitList(mapped)
+                } else {
+                    val msg = when (response.code()) {
+                        404 -> "Каталог услуг не найден"
+                        else -> "Не удалось загрузить услуги (${response.code()})"
+                    }
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                }
+            } catch (_: Exception) {
+                Toast.makeText(this@MainActivity, "Нет связи с сервером", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun loadCatalogFromServer() {
@@ -889,35 +911,4 @@ class MainActivity : AppCompatActivity() {
             setTitle(title)
         }.show()
     }
-
-    private fun mockServices(): List<ServiceItem> = listOf(
-        ServiceItem(
-            id = 1,
-            title = "Студийный портрет",
-            description = "Постановка базового света, помощь с позированием и базовая цветокоррекция.",
-            priceRub = 4500,
-            durationMinutes = 60
-        ),
-        ServiceItem(
-            id = 2,
-            title = "Коммерческая съёмка каталога",
-            description = "Съёмка одежды или товаров на циклораме с подготовкой кадров под маркетплейсы.",
-            priceRub = 8000,
-            durationMinutes = 120
-        ),
-        ServiceItem(
-            id = 3,
-            title = "Аренда светового оборудования",
-            description = "Дополнительные импульсные источники, софтбоксы, флаги и RGB-панели.",
-            priceRub = 1500,
-            durationMinutes = 60
-        ),
-        ServiceItem(
-            id = 4,
-            title = "Ретушь и цветокоррекция",
-            description = "Детальная обработка 15 выбранных фотографий в фирменном стиле студии.",
-            priceRub = 3000,
-            durationMinutes = 45
-        )
-    )
 }

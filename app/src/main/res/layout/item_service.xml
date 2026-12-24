@@ -53,13 +53,5 @@
             android:textColor="#BCB0D4"
             android:textSize="14sp" />
 
-        <TextView
-            android:id="@+id/tvServiceDuration"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="Длительность: 60 мин"
-            android:textColor="#A19CB8"
-            android:textSize="12sp" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>
