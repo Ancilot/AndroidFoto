@@ -1,6 +1,7 @@
 package com.example.fotocours.network
 
 import com.example.fotocours.api.AuthApi
+import com.example.fotocours.api.ScheduleApi
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
@@ -20,5 +21,9 @@ object ApiClient {
 
     val studioApi: StudioApi by lazy {
         retrofit.create(StudioApi::class.java)
+    }
+
+    val scheduleApi: ScheduleApi by lazy {
+        retrofit.create(ScheduleApi::class.java)
     }
 }

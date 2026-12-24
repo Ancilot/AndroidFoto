@@ -3,6 +3,7 @@ package com.example.fotocours.ui
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -15,11 +16,14 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.fotocours.R
 import com.example.fotocours.api.ForgotPasswordRequest
+import com.example.fotocours.api.ScheduleRequest
+import com.example.fotocours.api.ScheduleResponse
 import com.example.fotocours.model.BookingHistoryItem
 import com.example.fotocours.model.EquipmentItem
 import com.example.fotocours.model.LocationItem
 import com.example.fotocours.model.ScheduleItem
 import com.example.fotocours.model.ServiceItem
+import com.example.fotocours.model.UpdateProfileRequest
 import com.example.fotocours.network.ApiClient
 import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.launch
@@ -51,12 +55,13 @@ class MainActivity : AppCompatActivity() {
 
     private var selectedPortfolioLocation: String = "Все"
 
-    private var login: String = "guest"
+    private var userId: Int = -1
+    private var login: String = ""
     private var role: String = "client"
-    private var email: String = "user@example.com"
-    private var surname: String = "Иванов"
-    private var name: String = "Иван"
-    private var patronomic: String = "Иванович"
+    private var email: String = ""
+    private var surname: String = ""
+    private var name: String = ""
+    private var patronomic: String = ""
     private var phone: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -154,7 +159,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         when (activeSectionKey) {
             "portfolio" -> applyPortfolioFilter()
-            "schedule" -> scheduleAdapter.submitList(ScheduleRepository.getAll())
+            "schedule" -> loadSchedulesFromServer()
             "history" -> historyAdapter.submitList(BookingRepository.getHistory())
             "bookings" -> photographerOrdersAdapter.submitList(BookingRepository.getPhotographerOrders())
         }
@@ -165,6 +170,8 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         readIntentData(intent)
         if (rejectAdminIfNeeded()) return
+        findViewById<TextView>(R.id.tvUserLogin).text = "Профиль: $login"
+        findViewById<TextView>(R.id.tvUserRole).text = "Роль: $role"
         renderProfileFields()
         showProfileView()
     }
@@ -186,13 +193,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun readIntentData(src: Intent) {
-            src.getStringExtra("EXTRA_LOGIN")?.let { if (it.isNotBlank()) login = it }
-            src.getStringExtra("EXTRA_ROLE")?.let { if (it.isNotBlank()) role = it.trim().lowercase() }
-            src.getStringExtra("EXTRA_EMAIL")?.let { if (it.isNotBlank()) email = it }
-            src.getStringExtra("EXTRA_SURNAME")?.let { surname = it }
-            src.getStringExtra("EXTRA_NAME")?.let { name = it }
-            src.getStringExtra("EXTRA_PATRONOMIC")?.let { patronomic = it }
-            src.getStringExtra("EXTRA_PHONE")?.let { phone = it }
+        val extraId = src.getIntExtra("EXTRA_USER_ID", -1)
+        if (extraId > 0) userId = extraId
+
+        src.getStringExtra("EXTRA_LOGIN")?.let { if (it.isNotBlank()) login = it }
+        src.getStringExtra("EXTRA_ROLE")?.let { if (it.isNotBlank()) role = it.trim().lowercase() }
+        src.getStringExtra("EXTRA_EMAIL")?.let { if (it.isNotBlank()) email = it }
+        src.getStringExtra("EXTRA_SURNAME")?.let { surname = it }
+        src.getStringExtra("EXTRA_NAME")?.let { name = it }
+        src.getStringExtra("EXTRA_PATRONOMIC")?.let { patronomic = it }
+        src.getStringExtra("EXTRA_PHONE")?.let { phone = it }
     }
 
     private fun renderProfileFields() {
@@ -214,11 +224,18 @@ class MainActivity : AppCompatActivity() {
         val etPatronymic = findViewById<EditText>(R.id.etEditPatronymic)
         val etPhone = findViewById<EditText>(R.id.etEditPhone)
 
+        val nameRegex = Regex("^[\\p{L} -]+$")
+        val phoneRegex = Regex("^(\\+[0-9]{11}|[0-9]{11})$")
+
         btnEdit.setOnClickListener {
             etSurname.setText(surname)
             etName.setText(name)
             etPatronymic.setText(patronomic)
             etPhone.setText(phone)
+            etSurname.error = null
+            etName.error = null
+            etPatronymic.error = null
+            etPhone.error = null
             showProfileEdit()
         }
 
@@ -237,20 +254,80 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Фамилия не может быть пустой", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            if (newPatronymic.isEmpty()) {
-                etPatronymic.error = "Отчество не может быть пустым"
-                Toast.makeText(this, "Отчество не может быть пустым", Toast.LENGTH_SHORT).show()
+            if (!nameRegex.matches(newSurname)) {
+                etSurname.error = "Только буквы, пробел и дефис"
+                Toast.makeText(this, "Фамилия может содержать только буквы, пробел и дефис", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (newName.isEmpty()) {
+                etName.error = "Имя не может быть пустым"
+                Toast.makeText(this, "Имя не может быть пустым", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (!nameRegex.matches(newName)) {
+                etName.error = "Только буквы, пробел и дефис"
+                Toast.makeText(this, "Имя может содержать только буквы, пробел и дефис", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (newPatronymic.isNotEmpty() && !nameRegex.matches(newPatronymic)) {
+                etPatronymic.error = "Только буквы, пробел и дефис"
+                Toast.makeText(this, "Отчество может содержать только буквы, пробел и дефис", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (newPhone.isNotEmpty() && !phoneRegex.matches(newPhone)) {
+                etPhone.error = "Формат: +79990001122 или 79990001122"
+                Toast.makeText(this, "Некорректный формат номера телефона", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (userId <= 0) {
+                Toast.makeText(this, "Не найден ID пользователя", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
 
-            surname = newSurname
-            name = newName
-            patronomic = newPatronymic
-            phone = newPhone
+            btnSave.isEnabled = false
+            lifecycleScope.launch {
+                try {
+                    val response = ApiClient.authApi.updateProfile(
+                        userId = userId,
+                        body = UpdateProfileRequest(
+                            surname = newSurname,
+                            nameUser = newName,
+                            patronomic = newPatronymic.ifBlank { null },
+                            phoneNumber = newPhone.ifBlank { null }
+                        )
+                    )
+                    if (response.isSuccessful && response.body() != null) {
+                        val updated = response.body()!!
+                        userId = updated.idUser ?: userId
+                        login = updated.login ?: login
+                        role = updated.role ?: role
+                        email = updated.email ?: email
+                        surname = updated.surname ?: newSurname
+                        name = updated.nameUser ?: newName
+                        patronomic = updated.patronomic ?: ""
+                        phone = updated.phoneNumber ?: ""
 
-            renderProfileFields()
-            showProfileView()
-            Toast.makeText(this, "Профиль обновлён", Toast.LENGTH_SHORT).show()
+                        findViewById<TextView>(R.id.tvUserLogin).text = "Профиль: $login"
+                        findViewById<TextView>(R.id.tvUserRole).text = "Роль: $role"
+                        renderProfileFields()
+                        showProfileView()
+                        Toast.makeText(this@MainActivity, "Профиль обновлён", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val msg = when (response.code()) {
+                            400 -> "Проверьте корректность данных"
+                            404 -> "Пользователь не найден"
+                            409 -> "Номер телефона уже используется"
+                            503 -> "Сервис временно недоступен"
+                            else -> "Ошибка сохранения (${response.code()})"
+                        }
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                    }
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Нет связи с сервером", Toast.LENGTH_SHORT).show()
+                } finally {
+                    btnSave.isEnabled = true
+                }
+            }
         }
 
         btnChangePassword.setOnClickListener {
@@ -278,6 +355,7 @@ class MainActivity : AppCompatActivity() {
 
                     val intent = Intent(this@MainActivity, VerifyEmailActivity::class.java).apply {
                         putExtra("EXTRA_FLOW", "change_password")
+                        putExtra("EXTRA_USER_ID", userId)
                         putExtra("EXTRA_LOGIN", login)
                         putExtra("EXTRA_ROLE", role)
                         putExtra("EXTRA_EMAIL", email)
@@ -457,6 +535,7 @@ class MainActivity : AppCompatActivity() {
                 rvLocations.visibility = View.VISIBLE
                 rvLocations.adapter = scheduleAdapter
                 scheduleAdapter.submitList(ScheduleRepository.getAll())
+                loadSchedulesFromServer()
             }
             else -> {
                 activeSectionKey = key
@@ -541,7 +620,53 @@ class MainActivity : AppCompatActivity() {
         portfolioAdapter.submitList(filtered)
     }
 
+    private fun hasValidPhotographerId(): Boolean {
+        if (userId > 0) return true
+        Log.w("MainActivity", "Missing photographer userId ($userId) for schedule operation")
+        Toast.makeText(
+            this,
+            "Не удалось определить профиль фотографа. Войдите заново",
+            Toast.LENGTH_SHORT
+        ).show()
+        return false
+    }
+
+    private fun mapScheduleResponse(res: ScheduleResponse): ScheduleItem {
+        return ScheduleItem(
+            id = res.idSh,
+            photographerId = res.photographerId,
+            dayOfWeek = res.daySchedule,
+            startTime = res.startTime.take(5),
+            finishTime = res.finishTime.take(5)
+        )
+    }
+
+    private fun loadSchedulesFromServer() {
+        if (!hasValidPhotographerId()) return
+
+        lifecycleScope.launch {
+            try {
+                val response = ApiClient.scheduleApi.getSchedules(userId)
+                if (response.isSuccessful && response.body() != null) {
+                    val mapped = response.body()!!.map(::mapScheduleResponse)
+                    ScheduleRepository.replaceAll(mapped)
+                    scheduleAdapter.submitList(ScheduleRepository.getAll())
+                } else {
+                    val msg = when (response.code()) {
+                        404 -> "Расписание не найдено"
+                        else -> "Не удалось загрузить расписание (${response.code()})"
+                    }
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                }
+            } catch (_: Exception) {
+                Toast.makeText(this@MainActivity, "Нет связи с сервером", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private fun showAddScheduleDialog() {
+        if (!hasValidPhotographerId()) return
+
         val availableDays = ScheduleRepository.getAvailableDays()
         if (availableDays.isEmpty()) {
             Toast.makeText(
@@ -570,9 +695,42 @@ class MainActivity : AppCompatActivity() {
                             ).show()
                             return@pickTime
                         }
-                        ScheduleRepository.add(day, startTime, finishTime)
-                        scheduleAdapter.submitList(ScheduleRepository.getAll())
-                        Toast.makeText(this, "День добавлен в расписание", Toast.LENGTH_SHORT).show()
+
+                        lifecycleScope.launch {
+                            try {
+                                val response = ApiClient.scheduleApi.createSchedule(
+                                    ScheduleRequest(
+                                        photographerId = userId,
+                                        startTime = "$startTime:00",
+                                        finishTime = "$finishTime:00",
+                                        daySchedule = day
+                                    )
+                                )
+                                if (response.isSuccessful && response.body() != null) {
+                                    ScheduleRepository.upsert(mapScheduleResponse(response.body()!!))
+                                    scheduleAdapter.submitList(ScheduleRepository.getAll())
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        "День добавлен в расписание",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    val msg = when (response.code()) {
+                                        409 -> "Расписание на этот день уже существует"
+                                        400 -> "Проверьте корректность времени"
+                                        404 -> "Профиль фотографа не найден"
+                                        else -> "Ошибка добавления (${response.code()})"
+                                    }
+                                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            } catch (_: Exception) {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    "Нет связи с сервером",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
                     }
                 }
             }
@@ -591,9 +749,36 @@ class MainActivity : AppCompatActivity() {
                     ).show()
                     return@pickTime
                 }
-                ScheduleRepository.updateTime(item.id, startTime, finishTime)
-                scheduleAdapter.submitList(ScheduleRepository.getAll())
-                Toast.makeText(this, "Время обновлено", Toast.LENGTH_SHORT).show()
+
+                lifecycleScope.launch {
+                    try {
+                        val response = ApiClient.scheduleApi.updateSchedule(
+                            id = item.id,
+                            body = ScheduleRequest(
+                                idSh = item.id,
+                                photographerId = item.photographerId,
+                                startTime = "$startTime:00",
+                                finishTime = "$finishTime:00",
+                                daySchedule = item.dayOfWeek
+                            )
+                        )
+                        if (response.isSuccessful && response.body() != null) {
+                            ScheduleRepository.upsert(mapScheduleResponse(response.body()!!))
+                            scheduleAdapter.submitList(ScheduleRepository.getAll())
+                            Toast.makeText(this@MainActivity, "Время обновлено", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val msg = when (response.code()) {
+                                409 -> "Расписание на этот день уже существует"
+                                400 -> "Проверьте корректность времени"
+                                404 -> "Запись расписания не найдена"
+                                else -> "Ошибка обновления (${response.code()})"
+                            }
+                            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (_: Exception) {
+                        Toast.makeText(this@MainActivity, "Нет связи с сервером", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         }
     }
@@ -603,9 +788,24 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Удалить расписание?")
             .setMessage("${item.dayOfWeek}: ${item.startTime} — ${item.finishTime}")
             .setPositiveButton("Удалить") { _, _ ->
-                ScheduleRepository.delete(item.id)
-                scheduleAdapter.submitList(ScheduleRepository.getAll())
-                Toast.makeText(this, "День удалён", Toast.LENGTH_SHORT).show()
+                lifecycleScope.launch {
+                    try {
+                        val response = ApiClient.scheduleApi.deleteSchedule(item.id)
+                        if (response.isSuccessful) {
+                            ScheduleRepository.delete(item.id)
+                            scheduleAdapter.submitList(ScheduleRepository.getAll())
+                            Toast.makeText(this@MainActivity, "День удалён", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val msg = when (response.code()) {
+                                404 -> "Запись расписания не найдена"
+                                else -> "Ошибка удаления (${response.code()})"
+                            }
+                            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (_: Exception) {
+                        Toast.makeText(this@MainActivity, "Нет связи с сервером", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
             .setNegativeButton("Отмена", null)
             .show()
