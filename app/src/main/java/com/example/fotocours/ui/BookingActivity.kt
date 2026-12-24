@@ -20,6 +20,7 @@ import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import kotlin.math.ceil
 
 class BookingActivity : AppCompatActivity() {
 
@@ -30,6 +31,7 @@ class BookingActivity : AppCompatActivity() {
     private val startCal = Calendar.getInstance().apply {
         set(Calendar.MINUTE, 0)
         set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
         add(Calendar.HOUR_OF_DAY, 1)
     }
     private val finishCal = (startCal.clone() as Calendar).apply {
@@ -50,10 +52,13 @@ class BookingActivity : AppCompatActivity() {
         setContentView(R.layout.activity_booking)
 
         @Suppress("DEPRECATION")
-        location = intent.getSerializableExtra("EXTRA_LOCATION") as? LocationItem ?: run {
+        val extraLocation = intent.getSerializableExtra("EXTRA_LOCATION") as? LocationItem
+        if (extraLocation == null) {
+            Toast.makeText(this, "Не удалось загрузить локацию", Toast.LENGTH_SHORT).show()
             finish()
             return
         }
+        location = extraLocation
 
         val spPhotog = findViewById<Spinner>(R.id.spPhotographer)
         val photogAdapter = ArrayAdapter(
@@ -75,7 +80,13 @@ class BookingActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnPickStart).setOnClickListener {
-            pickDateTime(startCal) { updateSummary() }
+            pickDateTime(startCal) {
+                if (!finishCal.after(startCal)) {
+                    finishCal.timeInMillis = startCal.timeInMillis
+                    finishCal.add(Calendar.HOUR_OF_DAY, 1)
+                }
+                updateSummary()
+            }
         }
         findViewById<Button>(R.id.btnPickFinish).setOnClickListener {
             pickDateTime(finishCal) { updateSummary() }
@@ -96,35 +107,24 @@ class BookingActivity : AppCompatActivity() {
                 etPeople.error = "Минимум 1 человек"
                 return@setOnClickListener
             }
-            if (people > location.capacity) {
+            if (location.capacity > 0 && people > location.capacity) {
                 etPeople.error = "Максимум ${location.capacity} чел."
+                return@setOnClickListener
+            }
+            if (!finishCal.after(startCal)) {
+                Toast.makeText(
+                    this,
+                    "Время окончания должно быть позже времени начала",
+                    Toast.LENGTH_SHORT
+                ).show()
                 return@setOnClickListener
             }
 
             val ph = BookingRepository.photographers[spPhotog.selectedItemPosition]
-            val conflict = BookingRepository.hasConflict(
-                locationId = location.id,
-                photographerId = ph.id,
-                startMs = startCal.timeInMillis,
-                finishMs = finishCal.timeInMillis
-            )
-            if (conflict != null) {
-                Toast.makeText(this, conflict, Toast.LENGTH_LONG).show()
-                return@setOnClickListener
-            }
-
-            BookingRepository.reserveMock(
-                locationId = location.id,
-                photographerId = ph.id,
-                startMs = startCal.timeInMillis,
-                finishMs = finishCal.timeInMillis
-            )
             val dateFmt = SimpleDateFormat("dd.MM.yyyy", Locale("ru", "RU"))
             val dtFmt = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale("ru", "RU"))
             val chosenServices = BookingRepository.services.filter { it.id in selectedServiceIds }
-            val total = location.pricePerHourRub.toDouble() +
-                    (selectedProp?.priceRub ?: 0.0) +
-                    chosenServices.sumOf { it.priceRub }
+            val total = calculateTotalPrice()
 
             BookingRepository.addBookingToHistory(
                 bookingDate = dateFmt.format(System.currentTimeMillis()),
@@ -138,11 +138,20 @@ class BookingActivity : AppCompatActivity() {
                 photographerFio = ph.fio,
                 servicesList = chosenServices.map { it.name }
             )
-            Toast.makeText(this, "Бронирование создано (локальная заглушка)", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Бронирование оформлено", Toast.LENGTH_SHORT).show()
             finish()
         }
 
         updateSummary()
+    }
+
+    private fun calculateTotalPrice(): Double {
+        val durationMillis = (finishCal.timeInMillis - startCal.timeInMillis).coerceAtLeast(0L)
+        val hours = if (durationMillis == 0L) 1 else ceil(durationMillis / 3_600_000.0).toInt()
+        val chosenServices = BookingRepository.services.filter { it.id in selectedServiceIds }
+        return location.pricePerHourRub.toDouble() * hours +
+                (selectedProp?.priceRub ?: 0.0) +
+                chosenServices.sumOf { it.priceRub }
     }
 
     private fun pickDateTime(target: Calendar, onDone: () -> Unit) {
@@ -157,6 +166,8 @@ class BookingActivity : AppCompatActivity() {
                     { _, h, min ->
                         target.set(Calendar.HOUR_OF_DAY, h)
                         target.set(Calendar.MINUTE, min)
+                        target.set(Calendar.SECOND, 0)
+                        target.set(Calendar.MILLISECOND, 0)
                         onDone()
                     },
                     target.get(Calendar.HOUR_OF_DAY),
@@ -200,9 +211,7 @@ class BookingActivity : AppCompatActivity() {
         val srvText = if (chosenServices.isEmpty()) "Не выбраны" else chosenServices.joinToString { it.name }
         findViewById<TextView>(R.id.tvSelectedServices).text = "Услуги: $srvText"
 
-        val total = location.pricePerHourRub.toDouble() +
-                (selectedProp?.priceRub ?: 0.0) +
-                chosenServices.sumOf { it.priceRub }
+        val total = calculateTotalPrice()
         findViewById<TextView>(R.id.tvBookingTotal).text =
             "Предварительно: ${numFmt.format(total.toInt())} ₽"
     }

@@ -19,11 +19,11 @@ import com.example.fotocours.api.ForgotPasswordRequest
 import com.example.fotocours.api.ScheduleRequest
 import com.example.fotocours.api.ScheduleResponse
 import com.example.fotocours.model.BookingHistoryItem
-import com.example.fotocours.model.EquipmentItem
 import com.example.fotocours.model.LocationItem
 import com.example.fotocours.model.ScheduleItem
 import com.example.fotocours.model.ServiceItem
 import com.example.fotocours.model.UpdateProfileRequest
+import com.example.fotocours.model.toLocationItem
 import com.example.fotocours.network.ApiClient
 import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.launch
@@ -50,8 +50,10 @@ class MainActivity : AppCompatActivity() {
     private val roleMenuButtons = mutableListOf<Pair<String, MaterialButton>>()
     private var activeSectionKey: String = "profile"
 
+    private var catalogCache: List<LocationItem> = emptyList()
     private var selectedTheme: String = "Все"
-    private val allThemes = listOf("Все", "Минимализм", "Лофт", "Портрет", "Фэшн")
+    private val allThemes = listOf("Все")
+    private var topicOptions: List<String> = allThemes
 
     private var selectedPortfolioLocation: String = "Все"
 
@@ -92,7 +94,7 @@ class MainActivity : AppCompatActivity() {
         tvUserRole.text = "Роль: $role"
         renderProfileFields()
 
-        catalogAdapter = CatalogAdapter(mockLocations()) { location ->
+        catalogAdapter = CatalogAdapter(emptyList()) { location ->
             val detailIntent = Intent(this, LocationDetailActivity::class.java).apply {
                 putExtra("EXTRA_LOCATION", location)
             }
@@ -158,6 +160,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         when (activeSectionKey) {
+            "locations" -> loadCatalogFromServer()
             "portfolio" -> applyPortfolioFilter()
             "schedule" -> loadSchedulesFromServer()
             "history" -> historyAdapter.submitList(BookingRepository.getHistory())
@@ -470,6 +473,8 @@ class MainActivity : AppCompatActivity() {
                 rvLocations.visibility = View.VISIBLE
                 rvLocations.adapter = catalogAdapter
                 applyCatalogFilter()
+                loadCatalogFromServer()
+                loadTopicsFromServer()
             }
             "services" -> {
                 activeSectionKey = "services"
@@ -571,12 +576,63 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun loadCatalogFromServer() {
+        lifecycleScope.launch {
+            try {
+                val response = ApiClient.locationApi.getCatalog(includeArchived = false)
+                if (response.isSuccessful && response.body() != null) {
+                    catalogCache = response.body()!!.map { it.toLocationItem() }
+                    applyCatalogFilter()
+                } else {
+                    val msg = when (response.code()) {
+                        404 -> "Каталог локаций не найден"
+                        else -> "Не удалось загрузить локации (${response.code()})"
+                    }
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                    applyCatalogFilter()
+                }
+            } catch (_: Exception) {
+                Toast.makeText(this@MainActivity, "Нет связи с сервером", Toast.LENGTH_SHORT).show()
+                applyCatalogFilter()
+            }
+        }
+    }
+
+    private fun loadTopicsFromServer() {
+        lifecycleScope.launch {
+            try {
+                val response = ApiClient.locationApi.getTopics()
+                if (response.isSuccessful && response.body() != null) {
+                    val serverTopics = response.body()!!
+                        .mapNotNull { it.topic?.trim() }
+                        .filter { it.isNotEmpty() }
+                        .distinct()
+                        .filterNot { it.equals("Все", ignoreCase = true) }
+
+                    topicOptions = listOf("Все") + serverTopics
+
+                    if (selectedTheme != "Все" &&
+                        topicOptions.none { it.equals(selectedTheme, ignoreCase = true) }
+                    ) {
+                        selectedTheme = "Все"
+                        btnFilterTheme.text = "Фильтр"
+                        applyCatalogFilter()
+                    }
+                }
+            } catch (_: Exception) {
+                // При сетевой ошибке оставляем текущий topicOptions
+            }
+        }
+    }
+
     private fun showThemeFilterDialog() {
-        val checkedIndex = allThemes.indexOf(selectedTheme).coerceAtLeast(0)
+        val options = topicOptions.ifEmpty { listOf("Все") }
+        val checkedIndex = options.indexOfFirst { it.equals(selectedTheme, ignoreCase = true) }
+            .coerceAtLeast(0)
         android.app.AlertDialog.Builder(this)
             .setTitle("Фильтр по тематике")
-            .setSingleChoiceItems(allThemes.toTypedArray(), checkedIndex) { dialog, which ->
-                selectedTheme = allThemes[which]
+            .setSingleChoiceItems(options.toTypedArray(), checkedIndex) { dialog, which ->
+                selectedTheme = options[which]
                 btnFilterTheme.text = if (selectedTheme == "Все") "Фильтр" else selectedTheme
                 applyCatalogFilter()
                 dialog.dismiss()
@@ -587,9 +643,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyCatalogFilter() {
         val filtered = if (selectedTheme == "Все") {
-            mockLocations()
+            catalogCache
         } else {
-            mockLocations().filter { it.theme == selectedTheme }
+            catalogCache.filter { it.theme.equals(selectedTheme, ignoreCase = true) }
         }
         catalogAdapter.submitList(filtered)
     }
@@ -833,62 +889,6 @@ class MainActivity : AppCompatActivity() {
             setTitle(title)
         }.show()
     }
-
-    private fun mockLocations(): List<LocationItem> = listOf(
-        LocationItem(
-            id = 1,
-            name = "Циклорама White",
-            description = "Светлый бесшовный зал для портретов, лукбуков и предметной съёмки.",
-            capacity = 6,
-            theme = "Минимализм",
-            pricePerHourRub = 2500,
-            status = "Активна",
-            photos = listOf("Фото 1 — общий вид", "Фото 2 — свет у окна", "Фото 3 — угловая зона", "Фото 4 — циклорама"),
-            equipment = listOf(
-                EquipmentItem("Импульсный свет Godox QT600III", 2),
-                EquipmentItem("Октобокс 120 см", 1)
-            )
-        ),
-        LocationItem(
-            id = 2,
-            name = "Loft Brick",
-            description = "Фактурная кирпичная стена, тёплый студийный свет и винтажная мебель.",
-            capacity = 10,
-            theme = "Лофт",
-            pricePerHourRub = 3200,
-            status = "Активна",
-            photos = listOf("Фото 1 — стена", "Фото 2 — диван", "Фото 3 — лаунж"),
-            equipment = listOf(
-                EquipmentItem("Постоянный RGB-свет", 2),
-                EquipmentItem("Стойка-журавль", 1)
-            )
-        ),
-        LocationItem(
-            id = 3,
-            name = "Neon Portrait",
-            description = "Тёмный зал с RGB-источниками для выразительных портретов и клипов.",
-            capacity = 4,
-            theme = "Портрет",
-            pricePerHourRub = 2900,
-            status = "Активна",
-            photos = listOf("Фото 1 — неон", "Фото 2 — контровой свет", "Фото 3 — дым-машина"),
-            equipment = emptyList()
-        ),
-        LocationItem(
-            id = 4,
-            name = "Editorial Room",
-            description = "Минималистичный зал для фэшн-съёмок и каталогов брендов.",
-            capacity = 8,
-            theme = "Фэшн",
-            pricePerHourRub = 3800,
-            status = "Активна",
-            photos = listOf("Фото 1 — подиум", "Фото 2 — зеркала", "Фото 3 — гримёрка"),
-            equipment = listOf(
-                EquipmentItem("Рейл для одежды", 2),
-                EquipmentItem("Ростовое зеркало", 1)
-            )
-        )
-    )
 
     private fun mockServices(): List<ServiceItem> = listOf(
         ServiceItem(

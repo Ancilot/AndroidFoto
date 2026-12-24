@@ -1,12 +1,13 @@
 package com.example.fotocours.network
 
 import com.example.fotocours.api.AuthApi
+import com.example.fotocours.api.LocationApi
 import com.example.fotocours.api.ScheduleApi
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
 object ApiClient {
-    private const val BASE_URL = "http://10.0.2.2:8080/" // эмулятор; для телефона — IP ПК в локальной сети
+    const val BASE_URL = "http://10.0.2.2:8080/" // эмулятор; для телефона — IP ПК в локальной сети
 
     private val retrofit: Retrofit by lazy {
         Retrofit.Builder()
@@ -25,5 +26,9 @@ object ApiClient {
 
     val scheduleApi: ScheduleApi by lazy {
         retrofit.create(ScheduleApi::class.java)
+    }
+
+    val locationApi: LocationApi by lazy {
+        retrofit.create(LocationApi::class.java)
     }
 }

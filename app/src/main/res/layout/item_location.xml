@@ -26,7 +26,6 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Циклорама White"
                 android:textColor="#F5F3FF"
                 android:textSize="17sp"
                 android:textStyle="bold" />
@@ -36,7 +35,6 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
-                android:text="2 500 ₽"
                 android:textColor="#F5F3FF"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -48,7 +46,6 @@
                 android:background="#9333EA"
                 android:paddingHorizontal="8dp"
                 android:paddingVertical="3dp"
-                android:text="Минимализм"
                 android:textColor="#FFFFFF"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -68,8 +65,7 @@
                 android:layout_weight="1"
                 android:background="#2A2438"
                 android:contentDescription="Фото 1"
-                android:scaleType="centerCrop"
-                android:src="@android:drawable/ic_menu_gallery" />
+                android:scaleType="centerCrop" />
 
             <ImageView
                 android:id="@+id/ivPreview2"
@@ -79,8 +75,7 @@
                 android:layout_weight="1"
                 android:background="#332642"
                 android:contentDescription="Фото 2"
-                android:scaleType="centerCrop"
-                android:src="@android:drawable/ic_menu_gallery" />
+                android:scaleType="centerCrop" />
 
             <ImageView
                 android:id="@+id/ivPreview3"
@@ -89,8 +84,7 @@
                 android:layout_weight="1"
                 android:background="#3B254A"
                 android:contentDescription="Фото 3"
-                android:scaleType="centerCrop"
-                android:src="@android:drawable/ic_menu_gallery" />
+                android:scaleType="centerCrop" />
         </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

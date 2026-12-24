@@ -1,19 +1,23 @@
 package com.example.fotocours.ui
 
+import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
-import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import coil.load
 import com.example.fotocours.R
 import com.example.fotocours.model.LocationItem
+import com.example.fotocours.network.ApiClient
+import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
-import android.content.Intent
 
 class LocationDetailActivity : AppCompatActivity() {
 
@@ -68,25 +72,57 @@ class LocationDetailActivity : AppCompatActivity() {
         }
 
         val photosContainer = findViewById<LinearLayout>(R.id.detailPhotosContainer)
+        photosContainer.removeAllViews()
+
         val heightPx = (180 * resources.displayMetrics.density).toInt()
         val marginPx = (10 * resources.displayMetrics.density).toInt()
-        val placeholderColors = listOf("#2E2640", "#3D2B52", "#4B2B5C", "#33224A")
+        val placeholderColors = intArrayOf(
+            Color.parseColor("#2E2640"),
+            Color.parseColor("#3D2B52"),
+            Color.parseColor("#4B2B5C"),
+            Color.parseColor("#33224A")
+        )
 
-        location.photos.forEachIndexed { index, photoTitle ->
-            val photoCard = TextView(this).apply {
-                text = photoTitle
-                setTextColor(Color.parseColor("#F5F3FF"))
-                textSize = 15f
-                gravity = Gravity.CENTER
-                setBackgroundColor(Color.parseColor(placeholderColors[index % placeholderColors.size]))
+        val baseUrl = ApiClient.BASE_URL.trimEnd('/')
+
+        location.photos
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .forEachIndexed { index, photoSource ->
+                val placeholderColor = placeholderColors[index % placeholderColors.size]
+                val imageView = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setBackgroundColor(placeholderColor)
+                    contentDescription = "Фото локации ${location.name}"
+                }
+                val params = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    heightPx
+                ).apply {
+                    bottomMargin = marginPx
+                }
+                photosContainer.addView(imageView, params)
+
+                val sourceModel: Any = when {
+                    photoSource.startsWith("http://", ignoreCase = true) ||
+                            photoSource.startsWith("https://", ignoreCase = true) -> photoSource
+                    photoSource.startsWith("content://", ignoreCase = true) ||
+                            photoSource.startsWith("file://", ignoreCase = true) -> photoSource
+                    photoSource.startsWith("/") -> File(photoSource)
+                    else -> {
+                        val cleanPath = photoSource.trimStart('/')
+                        if (baseUrl.isNotBlank()) "$baseUrl/$cleanPath" else cleanPath
+                    }
+                }
+
+                imageView.load(sourceModel) {
+                    crossfade(true)
+                    placeholder(ColorDrawable(placeholderColor))
+                    error(ColorDrawable(placeholderColor))
+                }
             }
-            val params = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                heightPx
-            ).apply {
-                bottomMargin = marginPx
-            }
-            photosContainer.addView(photoCard, params)
-        }
     }
+
+
+
 }

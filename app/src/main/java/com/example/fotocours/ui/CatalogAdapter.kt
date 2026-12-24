@@ -1,14 +1,18 @@
 package com.example.fotocours.ui
 
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import coil.load
 import com.example.fotocours.R
 import com.example.fotocours.model.LocationItem
+import com.example.fotocours.network.ApiClient
+import java.io.File
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -18,6 +22,7 @@ class CatalogAdapter(
 ) : RecyclerView.Adapter<CatalogAdapter.LocationViewHolder>() {
 
     fun submitList(newItems: List<LocationItem>) {
+        if (items == newItems) return
         items = newItems
         notifyDataSetChanged()
     }
@@ -42,24 +47,57 @@ class CatalogAdapter(
         private val iv2: ImageView = itemView.findViewById(R.id.ivPreview2)
         private val iv3: ImageView = itemView.findViewById(R.id.ivPreview3)
 
+        private val previews = listOf(iv1, iv2, iv3)
+
         fun bind(item: LocationItem, onClick: (LocationItem) -> Unit) {
-            val formatter = NumberFormat.getIntegerInstance(Locale("ru", "RU"))
             tvName.text = item.name
-            tvPrice.text = "${formatter.format(item.pricePerHourRub)} ₽"
+            tvPrice.text = "${priceFormatter.format(item.pricePerHourRub)} ₽"
             tvTheme.text = item.theme
 
-            val previews = listOf(iv1, iv2, iv3)
-            val fallbackColors = listOf("#2E2640", "#3D2B52", "#4B2B5C")
+            val baseUrl = ApiClient.BASE_URL.trimEnd('/')
+            val photos = item.photos.map { it.trim() }.filter { it.isNotEmpty() }
+
             previews.forEachIndexed { idx, imageView ->
-                if (idx < item.photos.size) {
+                val fallbackColor = fallbackColors[idx % fallbackColors.size]
+                if (idx < photos.size) {
                     imageView.visibility = View.VISIBLE
-                    imageView.setBackgroundColor(Color.parseColor(fallbackColors[idx % fallbackColors.size]))
+                    imageView.scaleType = ImageView.ScaleType.CENTER_CROP
+                    val photoSource = photos[idx]
+                    val sourceModel: Any = when {
+                        photoSource.startsWith("http://", ignoreCase = true) ||
+                                photoSource.startsWith("https://", ignoreCase = true) -> photoSource
+                        photoSource.startsWith("content://", ignoreCase = true) ||
+                                photoSource.startsWith("file://", ignoreCase = true) -> photoSource
+                        photoSource.startsWith("/") -> File(photoSource)
+                        else -> {
+                            val cleanPath = photoSource.trimStart('/')
+                            if (baseUrl.isNotBlank()) "$baseUrl/$cleanPath" else cleanPath
+                        }
+                    }
+                    imageView.load(sourceModel) {
+                        crossfade(true)
+                        placeholder(ColorDrawable(fallbackColor))
+                        error(ColorDrawable(fallbackColor))
+                    }
                 } else {
                     imageView.visibility = View.INVISIBLE
+                    imageView.setImageDrawable(null)
+                    imageView.setBackgroundColor(fallbackColor)
                 }
             }
 
             itemView.setOnClickListener { onClick(item) }
+        }
+
+        companion object {
+            private val priceFormatter: NumberFormat by lazy {
+                NumberFormat.getIntegerInstance(Locale("ru", "RU"))
+            }
+            private val fallbackColors = intArrayOf(
+                Color.parseColor("#2E2640"),
+                Color.parseColor("#3D2B52"),
+                Color.parseColor("#4B2B5C")
+            )
         }
     }
 }
