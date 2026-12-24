@@ -8,7 +8,11 @@ import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.example.fotocours.R
+import com.example.fotocours.model.RegisterRequest
+import com.example.fotocours.network.ApiClient
+import kotlinx.coroutines.launch
 
 class RegisterActivity : AppCompatActivity() {
 
@@ -36,7 +40,7 @@ class RegisterActivity : AppCompatActivity() {
             if (surname.isEmpty() || name.isEmpty() || email.isEmpty() ||
                 login.isEmpty() || password.isEmpty() || repeat.isEmpty()
             ) {
-                Toast.makeText(this, "Заполните все поля", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Заполните все обязательные поля", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
             if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
@@ -48,15 +52,51 @@ class RegisterActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            // Заглушка: позже здесь будет POST /api/auth/register (отправка кода на почту)
-            val intent = Intent(this, VerifyEmailActivity::class.java).apply {
-                putExtra("EXTRA_SURNAME", surname)
-                putExtra("EXTRA_NAME", name)
-                putExtra("EXTRA_EMAIL", email)
-                putExtra("EXTRA_LOGIN", login)
-                putExtra("EXTRA_ROLE", "client")
+            btnRegister.isEnabled = false
+            lifecycleScope.launch {
+                try {
+                    val response = ApiClient.authApi.register(
+                        RegisterRequest(
+                            login = login,
+                            password = password,
+                            role = "client",
+                            email = email,
+                            surname = surname,
+                            nameUser = name
+                        )
+                    )
+                    if (response.isSuccessful) {
+                        val infoMessage = response.body()?.message
+                            ?: "Код подтверждения отправлен на почту"
+                        Toast.makeText(this@RegisterActivity, infoMessage, Toast.LENGTH_SHORT).show()
+
+                        val intent = Intent(this@RegisterActivity, VerifyEmailActivity::class.java).apply {
+                            putExtra("EXTRA_FLOW", "register")
+                            putExtra("EXTRA_SURNAME", surname)
+                            putExtra("EXTRA_NAME", name)
+                            putExtra("EXTRA_EMAIL", email)
+                            putExtra("EXTRA_LOGIN", login)
+                            putExtra("EXTRA_ROLE", "client")
+                        }
+                        startActivity(intent)
+                    } else {
+                        val msg = when (response.code()) {
+                            409 -> "Логин, почта или телефон уже заняты"
+                            400 -> "Проверьте корректность введённых данных"
+                            else -> "Ошибка регистрации (${response.code()})"
+                        }
+                        Toast.makeText(this@RegisterActivity, msg, Toast.LENGTH_SHORT).show()
+                    }
+                } catch (_: Exception) {
+                    Toast.makeText(
+                        this@RegisterActivity,
+                        "Не удалось выполнить регистрацию",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } finally {
+                    btnRegister.isEnabled = true
+                }
             }
-            startActivity(intent)
         }
 
         tvBackToLogin.setOnClickListener {

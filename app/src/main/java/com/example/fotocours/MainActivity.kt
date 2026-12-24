@@ -10,15 +10,19 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.example.fotocours.R
+import com.example.fotocours.api.ForgotPasswordRequest
 import com.example.fotocours.model.BookingHistoryItem
 import com.example.fotocours.model.EquipmentItem
 import com.example.fotocours.model.LocationItem
 import com.example.fotocours.model.ScheduleItem
 import com.example.fotocours.model.ServiceItem
+import com.example.fotocours.network.ApiClient
 import com.google.android.material.button.MaterialButton
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
@@ -182,13 +186,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun readIntentData(src: Intent) {
-        login = src.getStringExtra("EXTRA_LOGIN") ?: login
-        role = (src.getStringExtra("EXTRA_ROLE") ?: role).trim().lowercase()
-        email = src.getStringExtra("EXTRA_EMAIL") ?: email
-        surname = src.getStringExtra("EXTRA_SURNAME") ?: surname
-        name = src.getStringExtra("EXTRA_NAME") ?: name
-        patronomic = src.getStringExtra("EXTRA_PATRONOMIC") ?: patronomic
-        phone = src.getStringExtra("EXTRA_PHONE") ?: phone
+            src.getStringExtra("EXTRA_LOGIN")?.let { if (it.isNotBlank()) login = it }
+            src.getStringExtra("EXTRA_ROLE")?.let { if (it.isNotBlank()) role = it.trim().lowercase() }
+            src.getStringExtra("EXTRA_EMAIL")?.let { if (it.isNotBlank()) email = it }
+            src.getStringExtra("EXTRA_SURNAME")?.let { surname = it }
+            src.getStringExtra("EXTRA_NAME")?.let { name = it }
+            src.getStringExtra("EXTRA_PATRONOMIC")?.let { patronomic = it }
+            src.getStringExtra("EXTRA_PHONE")?.let { phone = it }
     }
 
     private fun renderProfileFields() {
@@ -250,17 +254,49 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnChangePassword.setOnClickListener {
-            val intent = Intent(this, VerifyEmailActivity::class.java).apply {
-                putExtra("EXTRA_FLOW", "change_password")
-                putExtra("EXTRA_LOGIN", login)
-                putExtra("EXTRA_ROLE", role)
-                putExtra("EXTRA_EMAIL", email)
-                putExtra("EXTRA_SURNAME", surname)
-                putExtra("EXTRA_NAME", name)
-                putExtra("EXTRA_PATRONOMIC", patronomic)
-                putExtra("EXTRA_PHONE", phone)
+            val target = email.ifBlank { login }
+            if (target.isBlank() || target == "guest") {
+                Toast.makeText(this, "Не удалось определить почту или логин", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
             }
-            startActivity(intent)
+
+            btnChangePassword.isEnabled = false
+            lifecycleScope.launch {
+                try {
+                    val response = ApiClient.authApi.forgotPassword(
+                        ForgotPasswordRequest(emailOrLogin = target)
+                    )
+                    if (!response.isSuccessful) {
+                        val msg = when (response.code()) {
+                            404 -> "Пользователь не найден"
+                            400 -> "Укажите корректный email или логин"
+                            else -> "Не удалось отправить код (${response.code()})"
+                        }
+                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
+
+                    val intent = Intent(this@MainActivity, VerifyEmailActivity::class.java).apply {
+                        putExtra("EXTRA_FLOW", "change_password")
+                        putExtra("EXTRA_LOGIN", login)
+                        putExtra("EXTRA_ROLE", role)
+                        putExtra("EXTRA_EMAIL", email)
+                        putExtra("EXTRA_SURNAME", surname)
+                        putExtra("EXTRA_NAME", name)
+                        putExtra("EXTRA_PATRONOMIC", patronomic)
+                        putExtra("EXTRA_PHONE", phone)
+                    }
+                    startActivity(intent)
+                } catch (_: Exception) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Нет связи с сервером",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } finally {
+                    btnChangePassword.isEnabled = true
+                }
+            }
         }
     }
 
