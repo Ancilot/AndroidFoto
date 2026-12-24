@@ -55,7 +55,9 @@ class MainActivity : AppCompatActivity() {
     private val allThemes = listOf("Все")
     private var topicOptions: List<String> = allThemes
 
-    private var selectedPortfolioLocation: String = "Все"
+    private var selectedPortfolioLocationId: Int? = null
+    private var selectedPortfolioLocationLabel: String = "Все"
+    private var portfolioLocations: List<PortfolioRepository.LocationOption> = emptyList()
 
     private var userId: Int = -1
     private var login: String = ""
@@ -109,9 +111,11 @@ class MainActivity : AppCompatActivity() {
             ).show()
         }
 
-        portfolioAdapter = PortfolioAdapter(PortfolioRepository.getAll()) { portfolio ->
+        portfolioAdapter = PortfolioAdapter(emptyList()) { portfolio ->
+            val effectivePhotogId = portfolio.photographerId?.takeIf { it > 0 } ?: userId
             val detailIntent = Intent(this, PortfolioDetailActivity::class.java).apply {
                 putExtra("EXTRA_PORTFOLIO_ID", portfolio.id)
+                putExtra("EXTRA_PHOTOGRAPHER_ID", effectivePhotogId)
             }
             startActivity(detailIntent)
         }
@@ -141,7 +145,10 @@ class MainActivity : AppCompatActivity() {
         btnFilterTheme.setOnClickListener { showThemeFilterDialog() }
         btnFilterPortfolioLocation.setOnClickListener { showPortfolioLocationFilterDialog() }
         btnAddPortfolio.setOnClickListener {
-            startActivity(Intent(this, PortfolioFormActivity::class.java))
+            if (!hasValidPhotographerId()) return@setOnClickListener
+            startActivity(Intent(this, PortfolioFormActivity::class.java).apply {
+                putExtra("EXTRA_PHOTOGRAPHER_ID", userId)
+            })
         }
         btnAddSchedule.setOnClickListener { showAddScheduleDialog() }
 
@@ -150,6 +157,8 @@ class MainActivity : AppCompatActivity() {
         showProfileView()
 
         btnLogout.setOnClickListener {
+            PortfolioRepository.clearCache()
+            ApiClient.clearSession()
             val logoutIntent = Intent(this, LoginActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             }
@@ -162,7 +171,7 @@ class MainActivity : AppCompatActivity() {
         when (activeSectionKey) {
             "locations" -> loadCatalogFromServer()
             "services" -> loadServicesFromServer()
-            "portfolio" -> applyPortfolioFilter()
+            "portfolio" -> loadPortfoliosFromServer(photographerId = userId.takeIf { it > 0 })
             "schedule" -> loadSchedulesFromServer()
             "history" -> historyAdapter.submitList(BookingRepository.getHistory())
             "bookings" -> photographerOrdersAdapter.submitList(BookingRepository.getPhotographerOrders())
@@ -172,11 +181,19 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val previousUserId = userId
         readIntentData(intent)
         if (rejectAdminIfNeeded()) return
+        if (previousUserId != userId) {
+            selectedPortfolioLocationId = null
+            selectedPortfolioLocationLabel = "Все"
+            portfolioLocations = emptyList()
+            PortfolioRepository.clearCache()
+        }
         findViewById<TextView>(R.id.tvUserLogin).text = "Профиль: $login"
         findViewById<TextView>(R.id.tvUserRole).text = "Роль: $role"
         renderProfileFields()
+        buildRoleMenu(findViewById(R.id.roleMenuContainer), role)
         showProfileView()
     }
 
@@ -528,7 +545,10 @@ class MainActivity : AppCompatActivity() {
                 profileEditContainer.visibility = View.GONE
                 rvLocations.visibility = View.VISIBLE
                 rvLocations.adapter = portfolioAdapter
+                btnFilterPortfolioLocation.text =
+                    if (selectedPortfolioLocationId == null) "Локация" else selectedPortfolioLocationLabel
                 applyPortfolioFilter()
+                loadPortfoliosFromServer(photographerId = userId.takeIf { it > 0 })
             }
             "schedule" -> {
                 activeSectionKey = "schedule"
@@ -550,7 +570,7 @@ class MainActivity : AppCompatActivity() {
                 btnFilterTheme.visibility = View.GONE
                 portfolioToolbarContainer.visibility = View.GONE
                 scheduleToolbarContainer.visibility = View.GONE
-                Toast.makeText(this, "Заглушка раздела: $title", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Раздел недоступен: $title", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -672,17 +692,48 @@ class MainActivity : AppCompatActivity() {
         catalogAdapter.submitList(filtered)
     }
 
+    private fun loadPortfoliosFromServer(photographerId: Int?) {
+        lifecycleScope.launch {
+            portfolioLocations = PortfolioRepository.loadLocationsFromServer()
+                .getOrElse { PortfolioRepository.getLocations() }
+
+            val result = PortfolioRepository.loadFromServer(
+                photographerId = photographerId,
+                locationId = selectedPortfolioLocationId
+            )
+            result.onFailure { err ->
+                Toast.makeText(
+                    this@MainActivity,
+                    err.message ?: "Не удалось загрузить портфолио",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            applyPortfolioFilter()
+        }
+    }
+
     private fun showPortfolioLocationFilterDialog() {
-        val options = listOf("Все") + PortfolioRepository.locations
-        val checkedIndex = options.indexOf(selectedPortfolioLocation).coerceAtLeast(0)
+        val options = listOf(PortfolioRepository.LocationOption(-1, "Все")) + portfolioLocations
+        val labels = options.map { it.name }.toTypedArray()
+        val checkedIndex = options.indexOfFirst {
+            if (selectedPortfolioLocationId == null) it.id == -1 else it.id == selectedPortfolioLocationId
+        }.coerceAtLeast(0)
+
         android.app.AlertDialog.Builder(this)
             .setTitle("Фильтр по локации")
-            .setSingleChoiceItems(options.toTypedArray(), checkedIndex) { dialog, which ->
-                selectedPortfolioLocation = options[which]
-                btnFilterPortfolioLocation.text =
-                    if (selectedPortfolioLocation == "Все") "Локация" else selectedPortfolioLocation
-                applyPortfolioFilter()
+            .setSingleChoiceItems(labels, checkedIndex) { dialog, which ->
+                val chosen = options[which]
+                if (chosen.id == -1) {
+                    selectedPortfolioLocationId = null
+                    selectedPortfolioLocationLabel = "Все"
+                    btnFilterPortfolioLocation.text = "Локация"
+                } else {
+                    selectedPortfolioLocationId = chosen.id
+                    selectedPortfolioLocationLabel = chosen.name
+                    btnFilterPortfolioLocation.text = chosen.name
+                }
                 dialog.dismiss()
+                loadPortfoliosFromServer(photographerId = userId.takeIf { it > 0 })
             }
             .setNegativeButton("Отмена", null)
             .show()
@@ -690,17 +741,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyPortfolioFilter() {
         val all = PortfolioRepository.getAll()
-        val filtered = if (selectedPortfolioLocation == "Все") {
-            all
-        } else {
-            all.filter { it.locationName == selectedPortfolioLocation }
+        val filtered = all.filter { item ->
+            val matchPhotog = userId <= 0 || item.photographerId == userId
+            val matchLoc = selectedPortfolioLocationId == null || item.locationId == selectedPortfolioLocationId
+            matchPhotog && matchLoc
         }
         portfolioAdapter.submitList(filtered)
     }
 
     private fun hasValidPhotographerId(): Boolean {
         if (userId > 0) return true
-        Log.w("MainActivity", "Missing photographer userId ($userId) for schedule operation")
+        Log.w("MainActivity", "Missing photographer userId ($userId) for operation")
         Toast.makeText(
             this,
             "Не удалось определить профиль фотографа. Войдите заново",
