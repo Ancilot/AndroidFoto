@@ -99,6 +99,7 @@ class MainActivity : AppCompatActivity() {
         catalogAdapter = CatalogAdapter(emptyList()) { location ->
             val detailIntent = Intent(this, LocationDetailActivity::class.java).apply {
                 putExtra("EXTRA_LOCATION", location)
+                putExtra("EXTRA_CLIENT_ID", userId)
             }
             startActivity(detailIntent)
         }
@@ -127,14 +128,14 @@ class MainActivity : AppCompatActivity() {
         )
 
         historyAdapter = BookingHistoryAdapter(
-            items = BookingRepository.getHistory(),
+            items = emptyList(),
             showCancelButton = true,
             showClientInsteadOfPhotographer = false,
             onCancelClick = { item -> confirmCancelBooking(item) }
         )
 
         photographerOrdersAdapter = BookingHistoryAdapter(
-            items = BookingRepository.getPhotographerOrders(),
+            items = emptyList(),
             showCancelButton = false,
             showClientInsteadOfPhotographer = true
         )
@@ -173,8 +174,8 @@ class MainActivity : AppCompatActivity() {
             "services" -> loadServicesFromServer()
             "portfolio" -> loadPortfoliosFromServer(photographerId = userId.takeIf { it > 0 })
             "schedule" -> loadSchedulesFromServer()
-            "history" -> historyAdapter.submitList(BookingRepository.getHistory())
-            "bookings" -> photographerOrdersAdapter.submitList(BookingRepository.getPhotographerOrders())
+            "history" -> loadHistoryFromServer()
+            "bookings" -> loadPhotographerOrdersFromServer()
         }
     }
 
@@ -520,6 +521,7 @@ class MainActivity : AppCompatActivity() {
                 rvLocations.visibility = View.VISIBLE
                 rvLocations.adapter = historyAdapter
                 historyAdapter.submitList(BookingRepository.getHistory())
+                loadHistoryFromServer()
             }
             "bookings" -> {
                 activeSectionKey = "bookings"
@@ -533,6 +535,7 @@ class MainActivity : AppCompatActivity() {
                 rvLocations.visibility = View.VISIBLE
                 rvLocations.adapter = photographerOrdersAdapter
                 photographerOrdersAdapter.submitList(BookingRepository.getPhotographerOrders())
+                loadPhotographerOrdersFromServer()
             }
             "portfolio" -> {
                 activeSectionKey = "portfolio"
@@ -575,6 +578,48 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun loadHistoryFromServer() {
+        if (userId <= 0) {
+            historyAdapter.submitList(emptyList())
+            Toast.makeText(this, "Не удалось определить профиль клиента", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        lifecycleScope.launch {
+            BookingRepository.refreshHistory(userId)
+                .onSuccess { list -> historyAdapter.submitList(list) }
+                .onFailure { err ->
+                    historyAdapter.submitList(BookingRepository.getHistory())
+                    Toast.makeText(
+                        this@MainActivity,
+                        err.message ?: "Не удалось загрузить историю бронирований",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+        }
+    }
+
+    private fun loadPhotographerOrdersFromServer() {
+        if (!hasValidPhotographerId()) return
+
+        lifecycleScope.launch {
+            BookingRepository.refreshPhotographerOrders(
+                photographerId = userId,
+                dayRu = null,
+                includeCancelled = true
+            )
+                .onSuccess { list -> photographerOrdersAdapter.submitList(list) }
+                .onFailure { err ->
+                    photographerOrdersAdapter.submitList(BookingRepository.getPhotographerOrders())
+                    Toast.makeText(
+                        this@MainActivity,
+                        err.message ?: "Не удалось загрузить заказы",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+        }
+    }
+
     private fun confirmCancelBooking(item: BookingHistoryItem) {
         if (item.status != "Забронировано") {
             Toast.makeText(
@@ -589,9 +634,32 @@ class MainActivity : AppCompatActivity() {
             .setTitle("Отменить бронирование?")
             .setMessage("${item.locationName}\n${item.dateTimeStart} — ${item.dateTimeFinish}")
             .setPositiveButton("Отменить бронь") { _, _ ->
-                if (BookingRepository.cancelBooking(item.id)) {
-                    historyAdapter.submitList(BookingRepository.getHistory())
-                    Toast.makeText(this, "Бронирование отменено", Toast.LENGTH_SHORT).show()
+                lifecycleScope.launch {
+                    BookingRepository.cancelBookingOnServer(
+                        bookingId = item.id,
+                        clientId = userId.takeIf { it > 0 }
+                    ).onSuccess { res ->
+                        if (res.cancelled) {
+                            historyAdapter.submitList(BookingRepository.getHistory())
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Бронирование отменено",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Не удалось отменить бронирование",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            this@MainActivity,
+                            err.message ?: "Ошибка отмены бронирования",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
             }
             .setNegativeButton("Назад", null)

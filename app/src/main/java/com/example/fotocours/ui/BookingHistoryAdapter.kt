@@ -68,9 +68,11 @@ class BookingHistoryAdapter(
             )
 
             tvPerson.text = if (showClientInsteadOfPhotographer) {
-                "Клиент: ${item.clientFio}"
+                val clientLabel = item.clientFio?.takeIf { it.isNotBlank() } ?: "не указан"
+                "Клиент: $clientLabel"
             } else {
-                "Фотограф: ${item.photographerFio}"
+                val photogLabel = item.photographerFio.ifBlank { "не указан" }
+                "Фотограф: $photogLabel"
             }
 
             tvInterval.text = "Время: ${item.dateTimeStart} — ${item.dateTimeFinish}"

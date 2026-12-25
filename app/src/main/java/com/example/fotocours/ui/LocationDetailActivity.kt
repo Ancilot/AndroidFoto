@@ -34,6 +34,7 @@ class LocationDetailActivity : AppCompatActivity() {
             return
         }
 
+        val clientId = intent.getIntExtra("EXTRA_CLIENT_ID", -1)
         val formatter = NumberFormat.getIntegerInstance(Locale("ru", "RU"))
 
         findViewById<TextView>(R.id.tvDetailBack).setOnClickListener { finish() }
@@ -67,6 +68,9 @@ class LocationDetailActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnBookLocation).setOnClickListener {
             val bookingIntent = Intent(this, BookingActivity::class.java).apply {
                 putExtra("EXTRA_LOCATION", location)
+                if (clientId > 0) {
+                    putExtra("EXTRA_CLIENT_ID", clientId)
+                }
             }
             startActivity(bookingIntent)
         }
@@ -122,7 +126,4 @@ class LocationDetailActivity : AppCompatActivity() {
                 }
             }
     }
-
-
-
 }

@@ -14,6 +14,6 @@ data class BookingHistoryItem(
     val locationName: String,
     val propName: String? = null,
     val photographerFio: String,
-    val clientFio: String = "Клиент студии",
+    val clientFio: String? = null,
     val servicesList: List<String> = emptyList()
 ) : Serializable

@@ -1,6 +1,7 @@
 package com.example.fotocours.network
 
 import com.example.fotocours.api.AuthApi
+import com.example.fotocours.api.BookingApi
 import com.example.fotocours.api.LocationApi
 import com.example.fotocours.api.PortfolioApi
 import com.example.fotocours.api.ScheduleApi
@@ -38,6 +39,7 @@ object ApiClient {
     val locationApi: LocationApi by lazy { retrofit.create(LocationApi::class.java) }
     val serviceCatalogApi: ServiceCatalogApi by lazy { retrofit.create(ServiceCatalogApi::class.java) }
     val portfolioApi: PortfolioApi by lazy { retrofit.create(PortfolioApi::class.java) }
+    val bookingApi: BookingApi by lazy { retrofit.create(BookingApi::class.java) }
 
     fun clearSession() {
         cookieJar.clear()
